@@ -19,6 +19,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { normalizeNumber } from '../server/voicemails.mjs';
+import { soundsLikeJob } from './phone-words.mjs';
 
 const BASE = (process.env.JOBBY_URL || 'https://chungus.tail1d505c.ts.net/jobby').replace(/\/$/, '');
 const OUT = join(homedir(), 'Library/Application Support/JobbyVoicemail');
@@ -26,10 +27,6 @@ const RUN = fileURLToPath(new URL('./voicemail-helper/run.sh', import.meta.url))
 const STATE = join(OUT, 'sweep-state.json');
 // The owner, 2026-10-08: "only go back 6 months".
 const DEFAULT_DAYS = 183;
-const JOB_WORDS = /\b(position|role|opportunit\w*|resume|recruit\w*|developer|engineer|angular|front[- ]?end|full[- ]?stack|contract|w-?2|c2c|end client|requirement|interview|staffing|job)\b/i;
-
-// Most voicemails here are loan robocalls that also say "opportunity"; they never reach Claude.
-const SPAM_WORDS = /\b(loan|financing|pre-?approv\w*|credit (card|score)|debt|apr|interest rate|monthly payment|car warranty|medicare)\b/i;
 const readJson = (path, fallback) => (existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : fallback);
 const state = readJson(STATE, { reviewed: {} });
 const saveState = () => writeFileSync(STATE, JSON.stringify(state, null, 2), { mode: 0o600 });
@@ -109,7 +106,7 @@ async function sweep(days) {
     const incomplete = server && ((!server.transcript && voicemail.transcript) || (!server.audio && voicemail.hasAudio));
     if (fresh.length) toPush.push({ voicemail, matches: fresh.map((pitchId) => ({ pitchId, by: 'number' })) });
     else if (incomplete) toPush.push({ voicemail, matches: server.pitchIds.map((pitchId) => ({ pitchId, by: 'number' })) });
-    else if (!pitchIds.length && !known.has(voicemail.id) && !state.reviewed[voicemail.id] && JOB_WORDS.test(voicemail.transcript ?? '') && !SPAM_WORDS.test(voicemail.transcript ?? ''))
+    else if (!pitchIds.length && !known.has(voicemail.id) && !state.reviewed[voicemail.id] && soundsLikeJob(voicemail.transcript))
       candidates.push(voicemail);
   }
   const { pushed, failures } = await push(toPush, known);
