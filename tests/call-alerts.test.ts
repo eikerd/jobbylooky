@@ -73,6 +73,20 @@ test('a foreign number is never read as a US one', () => {
   assert.equal(callerDigits('Unknown'), '');
 });
 
+test('a job id in a link, a foreign number and a filler number are not callers', () => {
+  const body = 'Angular Developer\nView\nhttps://www.linkedin.com/comm/jobs/view/4449796752/?x=1\nOnly WhatsApp: +91 7668704797\nmobile: +1 9999999999';
+  assert.deepEqual(buildCallers([pitch({ body })]), {});
+  // Some write a US number with a bare plus; the link beside a number does not hide it.
+  assert.deepEqual(Object.keys(buildCallers([pitch({ body: '+972-555-0125 <https://acme.com/4449796752>' })])), ['9725550125']);
+});
+
+test('headings and text above the sign-off are never a name', () => {
+  assert.equal(signatureName('Soft Skills\nClear writing.\nThanks and Regards,\nJaneRoe | Recruiter\nP: (972) 555-0125', '9725550125'), '');
+  assert.equal(signatureName('Green Field\nClear writing.\nRegards,\nRecruiter\n972-555-0125', '9725550125'), '');
+  assert.equal(signatureName('Required Qualifications\nContact No : 972-555-0125', '9725550125'), '');
+  assert.equal(signatureName('Regards\nKavita ,\nNumber: 9725550125', '9725550125', 'kavita@y.com'), 'Kavita');
+});
+
 const callers = buildCallers([pitch()]);
 const voicemail = (id: string, receivedAt: string, over = {}) => ({ id, from: '+19725550125', receivedAt, durationSeconds: 4, transcript: null, ...over });
 const call = (id: string, at: string, over = {}) => ({ id, from: '+19725550125', at, answered: false, outgoing: false, ...over });

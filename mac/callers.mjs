@@ -10,7 +10,9 @@ const PERSONAL_DOMAINS = new Set(['gmail.com', 'googlemail.com', 'yahoo.com', 'o
 /** Job boards that send on a recruiter's behalf: the domain is not the recruiter's firm. */
 const RELAY_DOMAINS = /(^|\.)(dice|indeed|indeedemail|linkedin|ziprecruiter|monster|careerbuilder|glassdoor)\.com$/;
 /** Words that make a capitalised line a title, firm, place or sign-off, not a person's name. */
-const NOT_A_NAME = /\b(recruit\w*|technical|talent|acquisition|manager|lead|senior|sr|jr|executive|specialist|consultant|director|president|associate|partner|account|delivery|sales|resource\w*|human|hr|staffing|services?|solutions?|systems?|tech\w*|global|group|inc|llc|ltd|corp\w*|company|consulting|software|digital|infotech|it|usa|india|thanks|thank|regards|best|warm|sincerely|kind|hello|hi|dear|greetings|direct|desk|phone|mobile|cell|office|email|fax|ext|suite|street|road|drive|avenue|blvd|dallas|texas|developer|engineer|angular|contract|remote|onsite|hybrid|job|title|location|duration|position|requirements?|please|unsubscribe|equal|opportunity|employer|certified|minority|business|enterprise)\b/i;
+const NOT_A_NAME = /\b(recruit\w*|technical|talent|acquisition|manager|lead|senior|sr|jr|executive|specialist|consultant|director|president|associate|partner|account|delivery|sales|resource\w*|human|hr|staffing|services?|solutions?|systems?|tech\w*|global|group|inc|llc|ltd|corp\w*|company|consulting|software|digital|infotech|it|usa|india|thanks|thank|regards|best|warm|sincerely|kind|hello|hi|dear|greetings|direct|desk|phone|mobile|cell|office|email|fax|ext|suite|street|road|drive|avenue|blvd|dallas|texas|developer|engineer|angular|contract|remote|onsite|hybrid|job|title|location|duration|position|requirements?|please|unsubscribe|equal|opportunity|employer|certified|minority|business|enterprise|skills?|qualifications?|candidates?|required|preferred|ideal|contact|number|only|whatsapp|full|time|intern|application|engineering|linkedin)\b/i;
+/** Ends the letter and starts the signature. */
+const SIGN_OFF = /\b(regards|thanks|thank you|sincerely)\b/i;
 
 /**
  * A number quoted by this many unrelated firms is not one recruiter's. In practice it is the
@@ -25,6 +27,15 @@ export function callerDigits(value) {
   if (text.startsWith('+') && !/^1\d{10}$/.test(digits)) return '';
   const ten = digits.length === 11 && digits.startsWith('1') ? digits.slice(1) : digits;
   return /^[2-9]\d{9}$/.test(ten) ? ten : '';
+}
+
+/** The US numbers a person wrote. A LinkedIn job id inside a link has ten digits too. */
+function writtenNumbers(text) {
+  const written = String(text ?? '')
+    .replace(/https?:\/\/[^\s<>"')\]]+/gi, ' ')
+    .replace(/\+(\d{1,3})[\s.-]*\(?[2-9]\d{2}\)?[\s.-]?\d{3}[\s.-]?\d{4}\b/g, (whole, country) => (country === '1' ? whole : ' '));
+  // 999-999-9999 is a form filled in to get past it.
+  return phoneNumbers(written).filter((ten) => !/^(\d)\1{9}$/.test(ten));
 }
 
 export const phoneText = (ten) => `(${ten.slice(0, 3)}) ${ten.slice(3, 6)}-${ten.slice(6)}`;
@@ -44,7 +55,7 @@ function ownText(row) {
 }
 
 function looksLikeName(line) {
-  const words = line.replace(/[,.]+$/, '').split(' ');
+  const words = line.replace(/[\s,.]+$/, '').split(' ');
   return words.length >= 1 && words.length <= 4 && line.length <= 40 && !NOT_A_NAME.test(line) &&
     words.every((word) => /^\p{Lu}[\p{L}.'’-]*$/u.test(word));
 }
@@ -59,11 +70,13 @@ const fitsAddress = (line, email) => {
 export function signatureName(body, ten, email = '') {
   const lines = String(body ?? '').split('\n').map(clean).filter(Boolean);
   for (let at = 0; at < lines.length; at++) {
-    if (!phoneNumbers(lines[at]).includes(ten)) continue;
-    const above = lines.slice(Math.max(0, at - 8), at).reverse();
+    if (!writtenNumbers(lines[at]).includes(ten)) continue;
+    const near = lines.slice(Math.max(0, at - 8), at).reverse();
+    const signOff = near.findIndex((line) => SIGN_OFF.test(line));
+    const above = signOff < 0 ? near : near.slice(0, signOff);
     // "Jane Roe | Recruiter | 555…" on the number's own line comes first.
     const beside = lines[at].split(/\s[-–,]\s|[,:]/).map(clean);
-    const names = [...beside, ...above].filter(looksLikeName).map((line) => line.replace(/[,.]+$/, ''));
+    const names = [...beside, ...above].filter(looksLikeName).map((line) => line.replace(/[\s,.]+$/, ''));
     const best = names.find((line) => fitsAddress(line, email)) ?? names.find((line) => line.includes(' '));
     if (best) return best;
   }
@@ -104,7 +117,7 @@ export function buildCallers(opportunities, { ownNumbers = [] } = {}) {
   const byNumber = new Map();
   // Passed pitches still count towards "too many firms": they say whose number it is not.
   for (const row of opportunities)
-    for (const ten of phoneNumbers(ownText(row)))
+    for (const ten of writtenNumbers(ownText(row)))
       if (!own.has(ten)) byNumber.set(ten, [...(byNumber.get(ten) ?? []), row]);
 
   const callers = {};
