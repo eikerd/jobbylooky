@@ -37,11 +37,23 @@ cat > "$app/Contents/Info.plist" <<PLIST
   <key>LSMinimumSystemVersion</key><string>26.0</string>
   <key>LSUIElement</key><true/>
   <key>NSSpeechRecognitionUsageDescription</key><string>Transcribes voicemails that Apple did not transcribe, on this Mac, for Jobbylooky.</string>
+  <key>NSContactsUsageDescription</key><string>Adds recruiters from Jobbylooky to a "Jobby" contacts group, so the iPhone names them when they call.</string>
 </dict>
 </plist>
 PLIST
 
-codesign --force --options runtime --timestamp=none --sign "$identity" "$app"
+# The hardened runtime refuses Contacts without this entitlement, prompt or not.
+cat > "$build/entitlements.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>com.apple.security.personal-information.addressbook</key><true/>
+</dict>
+</plist>
+PLIST
+
+codesign --force --options runtime --timestamp=none --entitlements "$build/entitlements.plist" --sign "$identity" "$app"
 codesign --verify --strict "$app"
 
 mkdir -p "$dest"

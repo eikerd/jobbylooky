@@ -34,6 +34,8 @@ mac/voicemail-helper/build.sh            # build, sign, install to ~/Application
 mac/voicemail-helper/run.sh probe        # file list + table layouts, no contents
 mac/voicemail-helper/run.sh export --days 183
 mac/voicemail-helper/run.sh audio ID...  # .m4a copies for upload
+mac/voicemail-helper/run.sh calls --days 8  # call history: number, time, answered, outgoing
+mac/voicemail-helper/run.sh contacts     # add callers.json to the "Jobby" contacts group
 ```
 
 First install: System Settings → Privacy & Security → Full Disk Access → add
@@ -68,6 +70,57 @@ node mac/voicemail-sweep.mjs dismiss VM_ID...          # candidates that are not
   offered once.
 - The window is the last 183 days (the owner: "only go back 6 months").
 - Pushing is idempotent: the server's index says what it already has.
+
+# Missed-call alerts (always on)
+
+A missed call from a number in an open pitch's email shows "Call back Jane Roe" with the firm and
+role. Clicking it dials. Voicemail is not needed, and the noon/midnight sweep is not involved.
+
+```bash
+node mac/caller-book.mjs preview                  # who would be recognised; writes nothing
+mac/call-alerts-install.sh --my-number 214-555-0199
+mac/call-alerts-install.sh --contacts             # also name recruiters while the phone rings
+mac/call-alerts-install.sh --uninstall
+cat ~/Library/Application\ Support/JobbyVoicemail/watch-status.json
+```
+
+- **`caller-book.mjs`** (every 10 minutes) writes `callers.json` from the server's pitches. Names
+  come from the signature the number sits in, since the mail log keeps only the sender's address.
+  With no clear name the alert gives the firm. Left out: callers whose pitches are all Passed, the
+  owner's numbers, and any number quoted by three or more firms. If the server is away, the last
+  list stays in use.
+- **`JobbyVoicemail.app watch`** reads `CallHistoryDB` every 5 seconds. Outgoing, answered and
+  unknown calls raise nothing, nor does a caller the owner has spoken to since. A call that arrives
+  late (sleeping Mac, iCloud delay) still alerts within a day. If it cannot read the history it
+  says so in a notification.
+- **Why there is no "answer now" alert:** macOS writes a call to the history when it ends. The
+  `Jobby` contacts group covers the ringing phone instead: the card's name carries the firm and the
+  number's label carries the role. It needs iCloud Contacts (`contacts.json` says `reachesPhone`).
+- **Contacts are never deleted**, including after a pitch is passed. Numbers already in Contacts
+  are skipped, cards the owner edited are left alone, and deleted cards are not made again.
+
+# Phone digest (daily Claude routine)
+
+`phone-digest.mjs prepare` prints JSON for the routine; `done` records it once the email is sent.
+
+- `callBack`: known recruiters who called, by missed call or voicemail, **with or without a
+  transcript**, and whom the owner has not spoken to since.
+- `jobCalls`: job-sounding voicemails from other numbers, for the routine to check against Gmail.
+- The state's `lastRunAt` is the voicemail export's time, not the digest's, and each run looks a
+  day further back past ids already handled. Saving the digest's own time used to skip voicemails
+  that arrived between the export and the digest.
+
+The routine's `SKILL.md` lives on the Mac, outside this repo. Replace its steps as follows:
+
+- Step 1: keep the export and its refresh.
+- Steps 2 and 3: run `node "$C/mac/phone-digest.mjs" prepare`. Use `jobCalls` as the job calls.
+  Report `problems` in the digest. Do not read any other voicemail.
+- Step 7: put a "Call back" table first, one row per `callBack` entry: who, detail, phone, last
+  call (America/Chicago), missed calls, and each voicemail's transcript or "no transcript". Say
+  "no recruiter calls" only when both lists are empty. Change the closing note to "Text messages
+  are not in this list."
+- Step 8: after the email is sent, run `node "$C/mac/phone-digest.mjs" done`. Do not write the
+  state file by hand.
 
 # Link sweep (runs on the owner's Mac, 4am daily)
 
